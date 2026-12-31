@@ -1,0 +1,115 @@
+// Dashboard logic. Talks to the local JSON API and keeps the page in sync.
+const $ = (s) => document.querySelector(s);
+
+const SHIELD =
+  '<svg viewBox="0 0 24 24" width="34" height="34" fill="none"><path d="M12 2l8 3v6c0 5-3.4 8.6-8 11-4.6-2.4-8-6-8-11V5l8-3z" fill="currentColor"/><path d="M8.6 12.2l2.3 2.3 4.5-4.8" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const EYE =
+  '<svg viewBox="0 0 24 24" width="34" height="34" fill="none"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg>';
+
+let state = null;
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body ? "POST" : "GET",
+    headers: body ? { "content-type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return res.json();
+}
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+function render() {
+  if (!state) return;
+  const on = state.enabled;
+  document.body.classList.toggle("is-visible", !on);
+
+  $("#hero-icon").innerHTML = on ? SHIELD : EYE;
+  $("#hero-word").textContent = on ? "HIDDEN" : "VISIBLE";
+  $("#hero-sub").textContent = on
+    ? "Trackers can’t see you right now."
+    : "Trackers can see you right now.";
+  const btn = $("#toggle");
+  btn.textContent = on ? "Turn off" : "Turn on";
+  btn.setAttribute("aria-pressed", String(on));
+
+  $("#total").textContent =
+    state.totalBlocked > 0
+      ? state.totalBlocked.toLocaleString() + " requests blocked since you started."
+      : "";
+
+  const list = $("#trackers");
+  list.textContent = "";
+  for (const t of state.trackers) {
+    const li = el("li", t.disabled ? "paused" : on ? "blocking" : "off");
+    li.appendChild(el("span", "t-name", t.name));
+    if (t.blocked > 0) li.appendChild(el("span", "t-count", t.blocked.toLocaleString() + " blocked"));
+    const pause = el("button", "t-pause", t.disabled ? "Resume" : "Pause");
+    pause.type = "button";
+    pause.addEventListener("click", async () => {
+      state = await api("/api/tracker", { id: t.id, disabled: !t.disabled });
+      render();
+    });
+    li.appendChild(pause);
+    list.appendChild(li);
+  }
+
+  const custom = $("#custom");
+  custom.textContent = "";
+  for (const dom of state.customDomains) {
+    const li = el("li");
+    li.appendChild(el("span", null, dom));
+    const x = el("button", null, "×");
+    x.type = "button";
+    x.setAttribute("aria-label", "Stop blocking " + dom);
+    x.addEventListener("click", async () => {
+      state = await api("/api/custom/remove", { domain: dom });
+      render();
+    });
+    li.appendChild(x);
+    custom.appendChild(li);
+  }
+}
+
+async function refresh() {
+  state = await api("/api/state");
+  render();
+}
+
+$("#toggle").addEventListener("click", async () => {
+  state = await api("/api/toggle");
+  render();
+});
+
+$("#addform").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = $("#custom-input");
+  if (!input.value.trim()) return;
+  state = await api("/api/custom", { domain: input.value });
+  input.value = "";
+  render();
+});
+
+$("#reset").addEventListener("click", async () => {
+  state = await api("/api/reset");
+  render();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key.toLowerCase() !== "t") return;
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || e.metaKey || e.ctrlKey || e.altKey) return;
+  state = api("/api/toggle").then((s) => {
+    state = s;
+    render();
+    return s;
+  });
+});
+
+refresh();
+setInterval(refresh, 1500);

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <span class="logo" aria-hidden="true">🛡️</span>
+      <h1>StopSpyingOnMe</h1>
+    </header>
+
+    <p class="tagline">Hides your browser from school trackers.</p>
+
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+
+    <button id="toggle" class="toggle" type="button" aria-pressed="true"></button>
+    <p class="hint">
+      or press <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> anytime
+    </p>
+
+    <section class="found">
+      <h2>Trackers we found</h2>
+      <ul id="found-list" class="found-list"></ul>
+    </section>
+
+    <details class="advanced">
+      <summary>More options</summary>
+      <div class="adv-body">
+        <h3>Pause a tracker</h3>
+        <p class="muted">Uncheck one to let it keep working.</p>
+        <ul id="tracker-list" class="tracker-list"></ul>
+
+        <h3>Block an extra website</h3>
+        <p class="muted">Not on the list? Add any website to block too.</p>
+        <div class="add-row">
+          <input
+            id="custom-input"
+            type="text"
+            inputmode="url"
+            autocomplete="off"
+            placeholder="example.com"
+            aria-label="Website to block"
+          />
+          <button id="custom-add" type="button">Add</button>
+        </div>
+        <ul id="custom-list" class="custom-list"></ul>
+
+        <button id="reset" class="reset" type="button">
+          Reset everything
+        </button>
+      </div>
+    </details>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

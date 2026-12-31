@@ -1,0 +1,407 @@
+/* StopSpyingOnMe dashboard - "Plain Sight".
+   A calm, cool paper utility. The only loud thing on the page is the
+   HIDDEN / VISIBLE status, because that is the one thing you need to read
+   from the back of a classroom. Blocked trackers get a highlighter swipe,
+   the way a teacher crosses work out. */
+
+:root {
+  --paper: #eef0ed;
+  --card: #f7f8f6;
+  --ink: #1d2521;
+  --mute: #5c6b64;
+  --line: #d4dbd5;
+  --hide: #1f6f54;
+  --hide-soft: #dcebe2;
+  --see: #a06b2a;
+  --see-soft: #f2e8d5;
+  --display: "Zilla Slab", Georgia, "Times New Roman", serif;
+  --body: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+.wrap {
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 28px 20px 56px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- masthead: quiet on purpose ---- */
+.top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 26px;
+  color: var(--mute);
+}
+
+.mark {
+  display: inline-flex;
+  color: var(--hide);
+}
+
+.wordmark {
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 17px;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+}
+
+/* ---- the one loud element: the status ---- */
+.hero {
+  border: 1px solid var(--line);
+  border-left: 6px solid var(--hide);
+  border-radius: 10px;
+  background: var(--hide-soft);
+  padding: 26px 26px 22px;
+  margin-bottom: 34px;
+  transition: background 0.25s ease, border-color 0.25s ease;
+}
+
+body.is-visible .hero {
+  border-left-color: var(--see);
+  background: var(--see-soft);
+}
+
+.hero-icon {
+  color: var(--hide);
+  margin-bottom: 6px;
+}
+
+body.is-visible .hero-icon {
+  color: var(--see);
+}
+
+.hero-word {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: clamp(44px, 11vw, 72px);
+  line-height: 1;
+  letter-spacing: 0.01em;
+  margin: 0 0 8px;
+  color: var(--hide);
+}
+
+body.is-visible .hero-word {
+  color: var(--see);
+}
+
+.hero-sub {
+  margin: 0 0 18px;
+  font-size: 16px;
+  color: var(--ink);
+  max-width: 34ch;
+}
+
+.toggle {
+  font-family: var(--body);
+  font-weight: 700;
+  font-size: 16px;
+  color: #fff;
+  background: var(--hide);
+  border: 0;
+  border-radius: 8px;
+  padding: 12px 26px;
+  cursor: pointer;
+  transition: transform 0.06s ease, filter 0.15s ease;
+}
+
+body.is-visible .toggle {
+  background: var(--see);
+}
+
+.toggle:hover {
+  filter: brightness(1.08);
+}
+
+.toggle:active {
+  transform: translateY(1px);
+}
+
+.total {
+  margin: 14px 0 0;
+  font-size: 13.5px;
+  color: var(--mute);
+  min-height: 1.2em;
+}
+
+/* ---- sections ---- */
+.block {
+  margin-bottom: 30px;
+}
+
+.head {
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 21px;
+  margin: 0 0 4px;
+}
+
+.head-note {
+  margin: 0 0 14px;
+  font-size: 14px;
+  color: var(--mute);
+}
+
+.trackers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.trackers li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 2px;
+  border-bottom: 1px solid var(--line);
+}
+
+.t-name {
+  flex: 1;
+  font-weight: 600;
+  font-size: 15.5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* the highlighter: a soft jade swipe behind a tracker we are cutting off */
+.trackers li.blocking .t-name {
+  background: linear-gradient(transparent 42%, rgba(31, 111, 84, 0.22) 42%);
+  border-radius: 2px;
+  align-self: flex-start;
+  padding: 0 2px;
+}
+
+.trackers li.paused .t-name {
+  color: var(--mute);
+  font-weight: 500;
+}
+
+.t-count {
+  font-size: 13px;
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.t-pause {
+  font-family: var(--body);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.t-pause:hover {
+  background: var(--card);
+}
+
+/* ---- collapsibles ---- */
+.more,
+.how {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  margin-bottom: 14px;
+  overflow: hidden;
+}
+
+.more summary,
+.how summary {
+  cursor: pointer;
+  padding: 13px 18px;
+  font-weight: 600;
+  font-size: 15px;
+  list-style: none;
+}
+
+.more summary::-webkit-details-marker,
+.how summary::-webkit-details-marker {
+  display: none;
+}
+
+.more summary::before,
+.how summary::before {
+  content: "+";
+  display: inline-block;
+  width: 1em;
+  margin-right: 6px;
+  color: var(--mute);
+  font-weight: 700;
+}
+
+.more[open] summary::before,
+.how[open] summary::before {
+  content: "\2013";
+}
+
+.more-body,
+.how-body {
+  padding: 4px 18px 18px;
+  border-top: 1px solid var(--line);
+}
+
+.addrow {
+  display: flex;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.addrow input {
+  flex: 1;
+  font-family: var(--body);
+  font-size: 15px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+}
+
+.addrow button {
+  font-family: var(--body);
+  font-weight: 600;
+  font-size: 15px;
+  padding: 9px 16px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--ink);
+  color: #fff;
+  cursor: pointer;
+}
+
+.custom {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+}
+
+.custom li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+
+.custom li span {
+  flex: 1;
+}
+
+.custom button {
+  border: 0;
+  background: transparent;
+  color: var(--mute);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.custom button:hover {
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.reset {
+  font-family: var(--body);
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 8px 16px;
+  cursor: pointer;
+}
+
+.reset:hover {
+  background: var(--paper);
+}
+
+.how-body p {
+  margin: 14px 0 10px;
+  font-size: 14.5px;
+}
+
+.how-body ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14.5px;
+}
+
+.how-body li {
+  margin-bottom: 8px;
+}
+
+.how-body code {
+  font-size: 13px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.foot {
+  margin-top: 30px;
+  font-size: 13px;
+  color: var(--mute);
+}
+
+/* ---- keyboard focus, always visible ---- */
+:focus-visible {
+  outline: 3px solid var(--hide);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+body.is-visible :focus-visible {
+  outline-color: var(--see);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

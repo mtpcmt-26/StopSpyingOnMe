@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>StopSpyingOnMe</title>
+    <meta name="description" content="Hides your browser from the trackers your school runs on it." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&family=Public+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/app.css" />
+    <link rel="icon" href="/icon32.png" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <span class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
+            <path d="M12 2l8 3v6c0 5-3.4 8.6-8 11-4.6-2.4-8-6-8-11V5l8-3z" fill="currentColor" />
+            <path d="M8.6 12.2l2.3 2.3 4.5-4.8" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
+        <span class="wordmark">StopSpyingOnMe</span>
+      </header>
+
+      <main>
+        <section class="hero" id="hero" role="status" aria-live="polite">
+          <div class="hero-icon" id="hero-icon" aria-hidden="true"></div>
+          <h1 class="hero-word" id="hero-word">HIDDEN</h1>
+          <p class="hero-sub" id="hero-sub">Trackers can&rsquo;t see you right now.</p>
+          <button class="toggle" id="toggle" type="button" aria-pressed="true">Turn off</button>
+          <p class="total" id="total"></p>
+        </section>
+
+        <section class="block">
+          <h2 class="head">Trackers</h2>
+          <p class="head-note">These get cut off while you&rsquo;re hidden. Pause one to let it through.</p>
+          <ul class="trackers" id="trackers"></ul>
+        </section>
+
+        <details class="more">
+          <summary>Block an extra website, or start over</summary>
+          <div class="more-body">
+            <form class="addrow" id="addform">
+              <label class="sr-only" for="custom-input">Website to block</label>
+              <input id="custom-input" type="text" placeholder="example.com" autocomplete="off" />
+              <button type="submit">Block it</button>
+            </form>
+            <ul class="custom" id="custom"></ul>
+            <button class="reset" id="reset" type="button">Start over</button>
+          </div>
+        </details>
+
+        <details class="how">
+          <summary>How do I connect my browser?</summary>
+          <div class="how-body">
+            <p>StopSpyingOnMe works by routing your browser through this little server. Point it at the proxy address below and every page you open goes through it.</p>
+            <ul>
+              <li><strong>Chrome / Edge:</strong> open a new shortcut and add <code>--proxy-server=http://localhost:8787</code>, or use a proxy switcher add-on.</li>
+              <li><strong>Firefox:</strong> Settings &rarr; Network proxy &rarr; Manual proxy &rarr; <code>localhost</code> port <code>8787</code>.</li>
+              <li><strong>Whole computer:</strong> set your system proxy to <code>localhost:8787</code>.</li>
+            </ul>
+          </div>
+        </details>
+      </main>
+
+      <footer class="foot">Runs on your machine. Nothing leaves it except the pages you open.</footer>
+    </div>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>
