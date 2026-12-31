@@ -20,9 +20,19 @@ function parseAbsolute(url) {
 // and the socket closes; allowed hosts get a raw byte tunnel to the server.
 export function handleConnect(req, clientSocket, head, { isBlocked, onEvent }) {
   const hp = req.url || "";
-  const idx = hp.lastIndexOf(":");
-  const host = (idx > -1 ? hp.slice(0, idx) : hp).toLowerCase();
-  const port = idx > -1 ? Number(hp.slice(idx + 1)) || 443 : 443;
+  let host;
+  let port;
+  if (hp.startsWith("[")) {
+    // IPv6 authority: [::1]:443
+    const end = hp.indexOf("]");
+    host = hp.slice(1, end > -1 ? end : hp.length).toLowerCase();
+    const rest = hp.slice(end > -1 ? end + 1 : hp.length);
+    port = rest.startsWith(":") ? Number(rest.slice(1)) || 443 : 443;
+  } else {
+    const idx = hp.lastIndexOf(":");
+    host = (idx > -1 ? hp.slice(0, idx) : hp).toLowerCase();
+    port = idx > -1 ? Number(hp.slice(idx + 1)) || 443 : 443;
+  }
   if (isBlocked(host)) {
     if (onEvent) onEvent(host, true);
     clientSocket.end("HTTP/1.1 403 Blocked by StopSpyingOnMe\r\nConnection: close\r\n\r\n");

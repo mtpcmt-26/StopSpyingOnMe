@@ -14,7 +14,22 @@ async function api(path, body) {
     headers: body ? { "content-type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
+  if (!res.ok) {
+    let msg = `Server returned ${res.status}`;
+    try {
+      msg = (await res.json()).error || msg;
+    } catch {}
+    throw new Error(msg);
+  }
   return res.json();
+}
+
+function toast(msg) {
+  const t = document.createElement("p");
+  t.className = "toast";
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 3000);
 }
 
 function el(tag, cls, text) {
@@ -52,8 +67,12 @@ function render() {
     const pause = el("button", "t-pause", t.disabled ? "Resume" : "Pause");
     pause.type = "button";
     pause.addEventListener("click", async () => {
-      state = await api("/api/tracker", { id: t.id, disabled: !t.disabled });
-      render();
+      try {
+        state = await api("/api/tracker", { id: t.id, disabled: !t.disabled });
+        render();
+      } catch (err) {
+        toast(err.message);
+      }
     });
     li.appendChild(pause);
     list.appendChild(li);
@@ -68,8 +87,12 @@ function render() {
     x.type = "button";
     x.setAttribute("aria-label", "Stop blocking " + dom);
     x.addEventListener("click", async () => {
-      state = await api("/api/custom/remove", { domain: dom });
-      render();
+      try {
+        state = await api("/api/custom/remove", { domain: dom });
+        render();
+      } catch (err) {
+        toast(err.message);
+      }
     });
     li.appendChild(x);
     custom.appendChild(li);
@@ -77,38 +100,57 @@ function render() {
 }
 
 async function refresh() {
-  state = await api("/api/state");
-  render();
+  try {
+    state = await api("/api/state");
+    render();
+  } catch (err) {
+    toast(err.message);
+  }
 }
 
 $("#toggle").addEventListener("click", async () => {
-  state = await api("/api/toggle");
-  render();
+  try {
+    state = await api("/api/toggle");
+    render();
+  } catch (err) {
+    toast(err.message);
+  }
 });
 
 $("#addform").addEventListener("submit", async (e) => {
   e.preventDefault();
   const input = $("#custom-input");
   if (!input.value.trim()) return;
-  state = await api("/api/custom", { domain: input.value });
-  input.value = "";
-  render();
+  try {
+    state = await api("/api/custom", { domain: input.value });
+    input.value = "";
+    render();
+  } catch (err) {
+    toast(err.message);
+  }
 });
 
 $("#reset").addEventListener("click", async () => {
-  state = await api("/api/reset");
-  render();
+  try {
+    state = await api("/api/reset");
+    render();
+  } catch (err) {
+    toast(err.message);
+  }
 });
 
 document.addEventListener("keydown", (e) => {
   if (e.key.toLowerCase() !== "t") return;
   const tag = (e.target.tagName || "").toLowerCase();
   if (tag === "input" || tag === "textarea" || e.metaKey || e.ctrlKey || e.altKey) return;
-  state = api("/api/toggle").then((s) => {
-    state = s;
-    render();
-    return s;
-  });
+  (async () => {
+    try {
+      state = await api("/api/toggle");
+      render();
+    } catch (err) {
+      toast(err.message);
+    }
+  })();
 });
 
 refresh();

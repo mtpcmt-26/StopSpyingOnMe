@@ -6,7 +6,7 @@
 // without the calls fighting each other.
 
 import { TRACKERS, domainsFor } from "./core/trackers.js";
-import { buildBlockRules } from "./core/rules.js";
+import { buildBlockRules, normalizeDomain } from "./core/rules.js";
 
 const DEFAULTS = { enabled: true, customDomains: [], disabledTrackers: [] };
 
@@ -29,7 +29,10 @@ async function runApply() {
     (t) => !state.disabledTrackers.includes(t.id),
   ).map((t) => t.id);
   const domains = [
-    ...new Set([...domainsFor(enabledIds), ...state.customDomains]),
+    ...new Set([
+      ...domainsFor(enabledIds),
+      ...(state.customDomains || []).map(normalizeDomain).filter(Boolean),
+    ]),
   ];
   const rules = buildBlockRules(domains);
 

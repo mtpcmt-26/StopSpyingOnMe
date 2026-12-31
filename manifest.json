@@ -27,7 +27,7 @@
   "commands": {
     "toggle": {
       "suggested_key": {
-        "default": "Alt+Shift+S"
+        "default": "Ctrl+Shift+S"
       },
       "description": "Turn tracker blocking on or off"
     }

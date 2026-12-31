@@ -96,7 +96,12 @@ async function serveStatic(pathname, res) {
     if (!info.isFile()) throw new Error("not a file");
     const ext = file.slice(file.lastIndexOf("."));
     res.writeHead(200, { "content-type": TYPES[ext] || "application/octet-stream" });
-    createReadStream(file).pipe(res);
+    const stream = createReadStream(file);
+    stream.on("error", () => {
+      if (!res.headersSent) sendJSON(res, 404, { error: "not found" });
+      else res.end();
+    });
+    stream.pipe(res);
   } catch {
     sendJSON(res, 404, { error: "not found" });
   }
@@ -138,6 +143,8 @@ async function routeDirect(req, res) {
       return sendJSON(res, 200, statePayload());
     }
     if (path === "/api/reset") {
+      totalBlocked = 0;
+      counts.clear();
       commit({ enabled: true, customDomains: [], disabledTrackers: [] });
       return sendJSON(res, 200, statePayload());
     }

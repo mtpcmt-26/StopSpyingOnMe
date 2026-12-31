@@ -37,7 +37,9 @@ If you're on a Chromebook or can't run Node, use the extension instead. It block
 
 1. Open `chrome://extensions`, turn on **Developer mode**.
 2. Click **Load unpacked** and choose this folder.
-3. Pin the shield icon. Toggle it any time, or use the hotkey (default <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>).
+3. Pin the shield icon. Toggle it any time, or use the hotkey (default <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>).
+   On Chromebooks, <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> is reserved by the system, so if the default
+   chord doesn't trigger the extension, remap it at `chrome://extensions/shortcuts`.
 
 ## What it blocks
 
