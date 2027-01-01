@@ -23,19 +23,34 @@ const HOP_BY_HOP = new Set([
 ]);
 
 // Proxy-specific headers that reveal or alter the proxy itself.
-const PROXY_HEADERS = new Set(["x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "via"]);
+const PROXY_HEADERS = new Set([
+  "x-forwarded-for",
+  "x-forwarded-host",
+  "x-forwarded-proto",
+  "via",
+]);
 
 export function stripHopByHopHeaders(headers) {
   const cleaned = {};
+  const connection = (headers && headers.connection) ? String(headers.connection) : "";
+  // Headers nominated by the Connection header must also be stripped (RFC 7230 §6.1).
+  const nominated = new Set(
+    connection
+      .split(",")
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean),
+  );
   for (const [key, value] of Object.entries(headers || {})) {
     const name = String(key).toLowerCase();
-    if (HOP_BY_HOP.has(name) || PROXY_HEADERS.has(name) || name === "host") continue;
+    if (HOP_BY_HOP.has(name) || PROXY_HEADERS.has(name) || name === "host" || nominated.has(name)) {
+      continue;
+    }
     cleaned[key] = value;
   }
   return cleaned;
 }
 
-// IPv4 dotted-quad or IPv6 textual address.
+// IPv4 dotted-quad.
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 
 function parseIPv4(ip) {
@@ -48,9 +63,15 @@ function parseIPv4(ip) {
 
 // True when `ip` is private, loopback, link-local, multicast, reserved, or
 // otherwise not a public routable address. Proxying to these would expose
-// internal network resources or enable DNS-rebinding attacks.
+// internal network resources or enable DNS-rebinding attacks. Fails closed:
+// anything not explicitly known to be public is treated as unsafe.
 export function isPrivateOrReservedIP(ip) {
   if (typeof ip !== "string") return true;
+
+  // IPv4-mapped IPv6: ::ffff:a.b.c.d
+  const mapped = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  if (mapped) return isPrivateOrReservedIP(mapped[1]);
+
   const v4 = parseIPv4(ip);
   if (v4) {
     const [a, b, c] = v4;
@@ -67,17 +88,35 @@ export function isPrivateOrReservedIP(ip) {
     if (a >= 224) return true;
     return false;
   }
-  if (ip.startsWith("::ffff:")) return isPrivateOrReservedIP(ip.slice(7));
+
   const lower = ip.toLowerCase();
-  // ::1/128, fc00::/7 (unique local), fe80::/10 (link-local),
-  // ff00::/8 (multicast), ::/128, ::ffff:0:0/96 (already handled above)
-  if (lower === "::1" || lower === "::") return true;
-  if (lower.startsWith("fc") || lower.startsWith("fd")) return true;
-  if (lower.startsWith("fe8")) return true;
-  if (lower.startsWith("ff")) return true;
-  // 2000::/3 is global unicast (publicly routable); everything else is
-  // unassigned/reserved, which we treat as unsafe (fail closed).
-  if (lower.startsWith("2") || lower.startsWith("3")) return false;
+
+  // IPv6 literals with zone IDs: strip the zone.
+  const zoneStripped = lower.replace(/%.*$/, "");
+
+  // ::1/128 loopback, ::/128 unspecified
+  if (zoneStripped === "::1" || zoneStripped === "::") return true;
+
+  // IPv4-mapped IPv6 already handled above.
+  if (zoneStripped.startsWith("::ffff:")) return isPrivateOrReservedIP(zoneStripped);
+
+  // fc00::/7 unique local (fc00::/8 and fd00::/8)
+  if (zoneStripped.startsWith("fc") || zoneStripped.startsWith("fd")) return true;
+
+  // fe80::/10 link-local (full range: fe80:: through febf:ffff:...)
+  if (zoneStripped.startsWith("fe8") || zoneStripped.startsWith("fe9")
+    || zoneStripped.startsWith("fea") || zoneStripped.startsWith("feb")) return true;
+
+  // ff00::/8 multicast
+  if (zoneStripped.startsWith("ff")) return true;
+
+  // 2001:db8::/32 is documentation-only (RFC 3849) - not routable, fail closed.
+  if (zoneStripped.startsWith("2001:db8")) return true;
+
+  // 2000::/3 is global unicast (publicly routable): starts with 2 or 3.
+  if (zoneStripped.startsWith("2") || zoneStripped.startsWith("3")) return false;
+
+  // Everything else (unassigned, reserved, etc.) is treated as unsafe - fail closed.
   return true;
 }
 
@@ -105,11 +144,10 @@ export function originAllowed(origin, port) {
   return allowedOrigins(port).has(origin);
 }
 
-// Resolve `host` and reject unless every address is public and routable.
-// Returns the first resolved address (or the host itself if unresolvable,
-// which the caller must treat as unsafe) — the real check is that all
-// resolved addresses passed isPrivateOrReservedIP.
-export async function validateDestination(host) {
+// Result of validateDestination: ok + the exact IP address to connect to, or
+// a reason string when validation fails. The caller must connect to `address`
+// (not re-resolve the hostname) so the validated address is the one used.
+export function validateDestinationResult(host) {
   const h = String(host || "").toLowerCase();
   if (!h) return { ok: false, reason: "empty host" };
   // Never proxy to a literal IP address.
@@ -117,13 +155,24 @@ export async function validateDestination(host) {
   if (h.startsWith("[") || h.includes(":")) {
     // Could be an IPv6 literal; reject literals outright.
     try {
-      const asV6 = parseIPv4(h.replace(/^\[|\]$/g, ""));
-      if (asV6) return { ok: false, reason: "literal IP addresses are not allowed" };
+      const inner = h.replace(/^\[|\]$/g, "");
+      if (parseIPv4(inner)) return { ok: false, reason: "literal IP addresses are not allowed" };
     } catch {
       return { ok: false, reason: "invalid host" };
     }
     return { ok: false, reason: "literal IP addresses are not allowed" };
   }
+  return null; // signals the caller to DNS-resolve
+}
+
+// Resolves `host` and returns { ok: true, address } where address is the first
+// public, routable IP. Rejects if any resolved address is private/reserved, or
+// if resolution fails. All resolved addresses are checked (fail closed against
+// DNS rebinding).
+export async function validateDestination(host) {
+  const pre = validateDestinationResult(host);
+  if (pre) return pre;
+  const h = String(host || "").toLowerCase();
   let addresses;
   try {
     const result = await lookup(h, { all: true });

@@ -116,7 +116,7 @@ async function addCustom() {
   }
 }
 
-function init() {
+async function init() {
   $("#toggle").addEventListener("click", () => {
     commit({ enabled: !state.enabled });
   });
@@ -136,4 +136,6 @@ function init() {
   await refresh();
 }
 
-init();
+init().catch((err) => {
+  console.error("Failed to initialize popup:", err);
+});

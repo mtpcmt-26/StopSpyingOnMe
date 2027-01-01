@@ -139,49 +139,6 @@ $("#reset").addEventListener("click", async () => {
   }
 });
 
-$("#system-check").addEventListener("click", async () => {
-  const btn = $("#system-check");
-  const list = $("#system-list");
-  const note = $("#system-note");
-  btn.disabled = true;
-  btn.textContent = "Checking…";
-  list.textContent = "";
-  note.textContent = "";
-  try {
-    const { system } = await api("/api/system");
-    renderSystem(system, note);
-  } catch (err) {
-    toast(err.message);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Check this computer";
-  }
-});
-
-function renderSystem(found, note) {
-  const list = $("#system-list");
-  list.textContent = "";
-  if (found.length === 0) {
-    note.textContent = "No school trackers found on this computer. Keeping protection ON still cuts their internet if anything shows up.";
-    return;
-  }
-  note.textContent =
-    found.length + " thing(s) found. Protection ON cuts their internet; uninstalling apps may need an admin.";
-  for (const f of found) {
-    const li = el("li");
-    li.appendChild(el("span", null, f.name + " — " + f.source));
-    li.appendChild(el("span", null, adviceFor(f)));
-    list.appendChild(li);
-  }
-}
-
-function adviceFor(f) {
-  if (f.source === "process") return "Running right now — protection ON cuts its internet.";
-  if (f.source === "application")
-    return "Installed app — removing it may need an admin; blocking its domains still works.";
-  return "Browser extension — disable it in the StopSpyingOnMe extension, or its internet stays cut here.";
-}
-
 document.addEventListener("keydown", (e) => {
   if (e.key.toLowerCase() !== "t") return;
   const tag = (e.target.tagName || "").toLowerCase();

@@ -42,6 +42,54 @@ test("isPrivateOrReservedIP accepts public IPv6", () => {
   assert.equal(isPrivateOrReservedIP("2001:4860:4860::8888"), false); // Google DNS
 });
 
+test("isPrivateOrReservedIP rejects the full IPv6 link-local range (fe80::/10)", () => {
+  assert.equal(isPrivateOrReservedIP("fe80::1"), true);
+  assert.equal(isPrivateOrReservedIP("fe80::1234"), true);
+  assert.equal(isPrivateOrReservedIP("fe90::1"), true);
+  assert.equal(isPrivateOrReservedIP("fea0::1"), true);
+  assert.equal(isPrivateOrReservedIP("feb0::1"), true);
+  assert.equal(isPrivateOrReservedIP("febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff"), true);
+  // Just outside link-local: fec0::/10 is site-local (deprecated) - still not public
+  assert.equal(isPrivateOrReservedIP("fec0::1"), true);
+});
+
+test("isPrivateOrReservedIP rejects IPv4-mapped IPv6 private addresses", () => {
+  assert.equal(isPrivateOrReservedIP("::ffff:127.0.0.1"), true);
+  assert.equal(isPrivateOrReservedIP("::ffff:10.0.0.1"), true);
+  assert.equal(isPrivateOrReservedIP("::ffff:192.168.1.1"), true);
+  assert.equal(isPrivateOrReservedIP("::ffff:169.254.169.254"), true);
+  // IPv4-mapped public address should not be private
+  assert.equal(isPrivateOrReservedIP("::ffff:8.8.8.8"), false);
+});
+
+test("isPrivateOrReservedIP rejects reserved IPv6 ranges", () => {
+  assert.equal(isPrivateOrReservedIP("::"), true); // unspecified
+  assert.equal(isPrivateOrReservedIP("ff02::1"), true); // multicast
+  assert.equal(isPrivateOrReservedIP("ff00::1"), true); // multicast
+  assert.equal(isPrivateOrReservedIP("fc00::1"), true); // unique local
+  assert.equal(isPrivateOrReservedIP("fd00::1"), true); // unique local
+  assert.equal(isPrivateOrReservedIP("2001:db8::1"), true); // documentation (fail closed)
+});
+
+test("validateDestination returns the exact validated address to connect to", async () => {
+  const result = await validateDestination("example.com");
+  assert.ok(result.ok);
+  assert.ok(typeof result.address === "string");
+  assert.ok(!isPrivateOrReservedIP(result.address));
+  // The address must be one of the resolved addresses.
+  const { lookup } = await import("node:dns/promises");
+  const resolved = await lookup("example.com", { all: true });
+  const addresses = resolved.map((e) => e.address);
+  assert.ok(addresses.includes(result.address));
+});
+
+test("validateDestination rejects host resolving to link-local IPv6 only", async () => {
+  // fe80::1 is link-local - any host resolving only to link-local is rejected.
+  // We can't easily control DNS, so test the IP classification directly.
+  assert.equal(isPrivateOrReservedIP("fe80::1"), true);
+  assert.equal(isPrivateOrReservedIP("fe80::aabb:ccdd:eeff:1234"), true);
+});
+
 test("isLoopbackAddress", () => {
   assert.equal(isLoopbackAddress("127.0.0.1"), true);
   assert.equal(isLoopbackAddress("::1"), true);

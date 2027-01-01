@@ -37,27 +37,7 @@ function isMainModule() {
   return resolve(process.argv[1] || "") === resolve(fileURLToPath(import.meta.url));
 }
 
-function start() {
-  server.listen(PORT, "127.0.0.1", () => {
-    console.log("");
-    console.log("  StopSpyingOnMe is running.");
-    console.log("");
-    console.log(`  Dashboard   http://127.0.0.1:${PORT}`);
-    console.log(`  Proxy       127.0.0.1:${PORT}  (point your browser at it, loopback only)`);
-    console.log("");
-    console.log("  Chrome / Edge:  chrome --proxy-server=http://127.0.0.1:" + PORT);
-    console.log("  Firefox:        Settings > Network proxy > Manual proxy > 127.0.0.1 " + PORT);
-    console.log("");
-    console.log("  Press Ctrl+C to stop.");
-    console.log("");
-  });
-}
-
-if (isMainModule()) {
-  start();
-}
-
-export { server, start, PORT };
+// --- Configuration and state (initialized before anything can start) ------
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PUBLIC = join(ROOT, "web", "public");
@@ -121,10 +101,10 @@ function sendError(res, code, message) {
 }
 
 // Reads a bounded request body. Oversized bodies are rejected with a 413
-// response instead of being destroyed mid-stream (which would tear down the
-// connection before the error can be sent).
+// response instead of being destroyed mid-stream. Malformed JSON is rejected
+// rather than silently coerced into an empty object.
 function readBody(req) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const contentLength = Number(req.headers["content-length"] || 0);
     if (contentLength > MAX_BODY_BYTES) {
       resolve({ __oversized: true });
@@ -146,12 +126,12 @@ function readBody(req) {
     req.on("end", () => {
       if (oversized) return;
       try {
-        resolve(JSON.parse(raw || "{}"));
-      } catch {
-        resolve({});
+        resolve(raw.length === 0 ? { __empty: true } : JSON.parse(raw));
+      } catch (err) {
+        reject(new Error("malformed JSON"));
       }
     });
-    req.on("error", () => resolve({}));
+    req.on("error", (err) => reject(err));
   });
 }
 
@@ -160,7 +140,6 @@ function publicPath(pathname) {
   const rel = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
   const target = resolve(PUBLIC, rel);
   const publicRoot = resolve(PUBLIC);
-  // target must be publicRoot or a descendant of it.
   const relFromRoot = relativeSafe(publicRoot, target);
   if (relFromRoot === null || relFromRoot.startsWith("..") || relFromRoot.startsWith("/")) {
     return null;
@@ -220,6 +199,16 @@ function csrfAllowed(req, port) {
   return false;
 }
 
+// Requires a JSON content type on POST /api/* routes and parses the body
+// strictly. Malformed JSON or a missing content type is rejected.
+async function readJsonBody(req) {
+  const ct = req.headers["content-type"];
+  if (!ct || typeof ct !== "string" || !ct.toLowerCase().startsWith("application/json")) {
+    throw new Error("content-type must be application/json");
+  }
+  return readBody(req);
+}
+
 async function routeDirect(req, res) {
   // A browser that proxies localhost sends absolute URLs even for our own
   // dashboard, so pull the path back out of whatever we were given.
@@ -238,30 +227,52 @@ async function routeDirect(req, res) {
     if (!csrfAllowed(req, PORT)) {
       return sendError(res, 403, "request not allowed from this origin");
     }
-    let body;
-    try {
-      body = await readBody(req);
-    } catch {
-      return sendError(res, 413, "request body too large");
+    // Only known routes get a body parse; unknown routes are 404 regardless.
+    const known = ["/api/toggle", "/api/custom", "/api/custom/remove", "/api/tracker", "/api/reset"];
+    if (!known.includes(path)) {
+      return sendError(res, 404, "not found");
     }
-    if (body && body.__oversized) {
-      return sendError(res, 413, "request body too large");
+    // Only require a JSON content type when a body is actually present.
+    let body = {};
+    const contentLength = Number(req.headers["content-length"] || 0);
+    if (contentLength > 0) {
+      try {
+        body = await readJsonBody(req);
+      } catch (err) {
+        if (err.message === "malformed JSON") {
+          return sendError(res, 400, "malformed JSON body");
+        }
+        if (err.message.includes("content-type")) {
+          return sendError(res, 400, err.message);
+        }
+        return sendError(res, 413, "request body too large");
+      }
+      if (body && body.__oversized) {
+        return sendError(res, 413, "request body too large");
+      }
     }
     if (path === "/api/toggle") {
       commit({ enabled: !state.enabled });
       return sendJSON(res, 200, statePayload());
     }
     if (path === "/api/custom") {
-      const dom = normalizeDomain(body.domain);
+      const dom = normalizeDomain(body && body.domain);
       if (!dom) return sendError(res, 400, "that is not a website address");
       if (!state.customDomains.includes(dom)) commit({ customDomains: [...state.customDomains, dom] });
       return sendJSON(res, 200, statePayload());
     }
     if (path === "/api/custom/remove") {
-      commit({ customDomains: state.customDomains.filter((d) => d !== body.domain) });
+      const dom = body && body.domain;
+      if (typeof dom !== "string" || !dom) {
+        return sendError(res, 400, "that is not a website address");
+      }
+      commit({ customDomains: state.customDomains.filter((d) => d !== dom) });
       return sendJSON(res, 200, statePayload());
     }
     if (path === "/api/tracker") {
+      if (!body || typeof body.id !== "string" || !body.id) {
+        return sendError(res, 400, "tracker id is required");
+      }
       const off = Boolean(body.disabled);
       const rest = state.disabledTrackers.filter((id) => id !== body.id);
       commit({ disabledTrackers: off ? [...rest, body.id] : rest });
@@ -305,21 +316,51 @@ server.on("error", (err) => {
   throw err;
 });
 
-// Bind to IPv4 and IPv6 loopback only - never to all interfaces.
-server.listen(PORT, "127.0.0.1", () => {
-  console.log("");
-  console.log("  StopSpyingOnMe is running.");
-  console.log("");
-  console.log(`  Dashboard   http://127.0.0.1:${PORT}`);
-  console.log(`  Proxy       127.0.0.1:${PORT}  (point your browser at it, loopback only)`);
-  console.log("");
-  console.log("  Chrome / Edge:  chrome --proxy-server=http://127.0.0.1:" + PORT);
-  console.log("  Firefox:        Settings > Network proxy > Manual proxy > 127.0.0.1 " + PORT);
-  console.log("");
-  console.log("  Press Ctrl+C to stop.");
-  console.log("");
+let listening = false;
+
+// Starts the single loopback listener. Safe to call more than once - a second
+// call while already listening is a no-op. Resolves when listening, rejects
+// on startup error. Importing this module never calls start().
+function start() {
+  return new Promise((resolve, reject) => {
+    if (listening) {
+      resolve();
+      return;
+    }
+    const onError = (err) => {
+      listening = false;
+      reject(err);
+    };
+    server.once("error", onError);
+    server.listen(PORT, "127.0.0.1", () => {
+      listening = true;
+      server.removeListener("error", onError);
+      console.log("");
+      console.log("  StopSpyingOnMe is running.");
+      console.log("");
+      console.log(`  Dashboard   http://127.0.0.1:${PORT}`);
+      console.log(`  Proxy       127.0.0.1:${PORT}  (point your browser at it, loopback only)`);
+      console.log("");
+      console.log("  Chrome / Edge:  chrome --proxy-server=http://127.0.0.1:" + PORT);
+      console.log("  Firefox:        Settings > Network proxy > Manual proxy > 127.0.0.1 " + PORT);
+      console.log("");
+      console.log("  Press Ctrl+C to stop.");
+      console.log("");
+      resolve();
+    });
+  });
+}
+
+// Track when the server closes so a subsequent start() actually rebinds.
+server.on("close", () => {
+  listening = false;
 });
 
-server.listen(PORT, "::1", () => {
-  // Second loopback binding; no extra output.
-});
+if (isMainModule()) {
+  start().catch((err) => {
+    console.error("Failed to start:", err.message);
+    process.exit(1);
+  });
+}
+
+export { server, start, PORT };

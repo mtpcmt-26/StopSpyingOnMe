@@ -5,11 +5,16 @@
 // All writes are atomic (temp file + rename) and validated against a fixed
 // schema. Malformed or oversized input is rejected rather than silently
 // coerced, so state never drifts into an invalid shape.
-import { readFileSync, writeFileSync, renameSync } from "node:fs";
+//
+// Writes are guarded by a lock file so concurrent processes (e.g. the web
+// server and the terminal running at the same time) cannot corrupt the file
+// by read-modify-write races.
+import { readFileSync, writeFileSync, renameSync, statSync, openSync, closeSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const FILE = join(dirname(fileURLToPath(import.meta.url)), "..", "state.json");
+const LOCK = FILE + ".lock";
 
 export const DEFAULTS = {
   enabled: true,
@@ -56,26 +61,69 @@ export function cleanState(raw) {
   };
 }
 
-export function loadState(file = FILE) {
-  try {
-    const buffer = readFileSync(file, "utf8");
-    if (Buffer.byteLength(buffer, "utf8") > MAX_STATE_BYTES) {
-      throw new Error("state file too large");
+// Acquires an exclusive lock by creating the lock file with O_EXCL. Retries
+// for up to ~2 seconds. A lock file left behind by a crashed process is
+// treated as stale and cleared so one dead process cannot block another.
+// Errors thrown by `fn` itself propagate to the caller - only lock acquisition
+// failures are retried.
+function withLock(fn) {
+  const deadline = Date.now() + 2000;
+  // Acquire the lock.
+  let fd;
+  for (;;) {
+    try {
+      fd = openSync(LOCK, "wx"); // fails if lock already exists
+      break;
+    } catch {
+      // Lock exists: if it is stale (older than 5s) clear it and retry once.
+      try {
+        const stat = statSync(LOCK);
+        if (Date.now() - stat.mtimeMs > 5000) {
+          try { unlinkSync(LOCK); } catch {}
+          continue;
+        }
+      } catch {}
+      if (Date.now() >= deadline) {
+        throw new Error("could not acquire state lock");
+      }
+      // Brief spin before retrying.
+      const start = Date.now();
+      while (Date.now() - start < 25) { /* spin */ }
     }
-    return cleanState(JSON.parse(buffer));
-  } catch {
-    return { ...DEFAULTS };
+  }
+  // Run the function, always releasing the lock afterward.
+  try {
+    return fn();
+  } finally {
+    try { closeSync(fd); } catch {}
+    try { unlinkSync(LOCK); } catch {}
   }
 }
 
+export function loadState(file = FILE) {
+  return withLock(() => {
+    try {
+      const buffer = readFileSync(file, "utf8");
+      if (Buffer.byteLength(buffer, "utf8") > MAX_STATE_BYTES) {
+        throw new Error("state file too large");
+      }
+      return cleanState(JSON.parse(buffer));
+    } catch {
+      return { ...DEFAULTS };
+    }
+  });
+}
+
 export function saveState(state, file = FILE) {
-  const clean = cleanState(state);
-  const json = JSON.stringify(clean, null, 2) + "\n";
-  if (Buffer.byteLength(json, "utf8") > MAX_STATE_BYTES) {
-    throw new Error("state too large to persist");
-  }
-  const temp = file + ".tmp";
-  writeFileSync(temp, json, "utf8");
-  renameSync(temp, file); // atomic on the same volume
-  return clean;
+  return withLock(() => {
+    const clean = cleanState(state);
+    const json = JSON.stringify(clean, null, 2) + "\n";
+    if (Buffer.byteLength(json, "utf8") > MAX_STATE_BYTES) {
+      throw new Error("state too large to persist");
+    }
+    const temp = file + ".tmp";
+    writeFileSync(temp, json, "utf8");
+    renameSync(temp, file); // atomic on the same volume
+    return clean;
+  });
 }

@@ -4,9 +4,12 @@
 //
 // Security:
 //   - Destinations are validated before connecting: no literal IPs, no private,
-//     loopback, link-local, multicast, or reserved addresses. Resolution happens
-//     per request so DNS rebinding cannot flip a public name to a private one.
-//   - Hop-by-hop and proxy-specific headers are stripped from upstream requests.
+//     loopback, link-local, multicast, or reserved addresses. The proxy connects
+//     to the exact IP address that was validated - it never re-resolves the
+//     hostname after the security check, so DNS cannot flip between check and
+//     connect.
+//   - Hop-by-hop and proxy-specific headers are stripped from upstream requests,
+//     including any headers nominated by the Connection header.
 //   - Upstream connections time out and are torn down when the client aborts.
 import http from "node:http";
 import net from "node:net";
@@ -25,15 +28,22 @@ function parseAbsolute(url) {
   }
 }
 
+// Tears down a pair of sockets cleanly, ignoring errors on already-closed
+// sockets.
+function closePair(a, b) {
+  try { a.destroy(); } catch {}
+  try { b.destroy(); } catch {}
+}
+
 // Handles a CONNECT tunnel (HTTPS through the proxy). Blocked hosts get a 403
 // and the socket closes; allowed hosts get a raw byte tunnel to the server.
-// The destination is validated before any connection is made.
+// The destination is validated before any connection is made, and the proxy
+// connects to the exact validated IP address.
 export function handleConnect(req, clientSocket, head, { isBlocked, onEvent }) {
   const hp = req.url || "";
   let host;
   let port;
   if (hp.startsWith("[")) {
-    // IPv6 authority: [::1]:443
     const end = hp.indexOf("]");
     host = hp.slice(1, end > -1 ? end : hp.length).toLowerCase();
     const rest = hp.slice(end > -1 ? end + 1 : hp.length);
@@ -49,15 +59,16 @@ export function handleConnect(req, clientSocket, head, { isBlocked, onEvent }) {
     return;
   }
   if (onEvent) onEvent(host, false);
-  // Reject private/reserved destinations before tunneling.
+  // Reject private/reserved destinations before tunneling. Connect to the
+  // exact validated IP so DNS cannot rebind between check and connect.
   validateDestination(host).then((result) => {
-    if (!result.ok) {
+    if (!result.ok || !result.address) {
       try {
         clientSocket.end("HTTP/1.1 403 Blocked by StopSpyingOnMe\r\nConnection: close\r\n\r\n");
       } catch {}
       return;
     }
-    const upstream = net.connect(port, host, () => {
+    const upstream = net.connect(port, result.address, () => {
       clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (head && head.length) upstream.write(head);
       upstream.pipe(clientSocket);
@@ -77,9 +88,17 @@ export function handleConnect(req, clientSocket, head, { isBlocked, onEvent }) {
 
 // Handles a plain-HTTP request that arrived with an absolute URL (a browser
 // using us as its proxy). Blocked hosts get a 403; the rest are forwarded to a
-// validated public destination only.
+// validated public destination only. Connects to the exact validated IP and
+// preserves the original hostname in the Host header.
 export function proxyRequest(req, res, { isBlocked, onEvent }) {
-  const u = new URL(req.url);
+  let u;
+  try {
+    u = new URL(req.url);
+  } catch {
+    res.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Bad request");
+    return;
+  }
   const host = u.hostname.toLowerCase();
   if (isBlocked(host)) {
     if (onEvent) onEvent(host, true);
@@ -89,7 +108,7 @@ export function proxyRequest(req, res, { isBlocked, onEvent }) {
   }
   if (onEvent) onEvent(host, false);
   validateDestination(host).then((result) => {
-    if (!result.ok) {
+    if (!result.ok || !result.address) {
       res.writeHead(403, { "content-type": "text/plain; charset=utf-8" });
       res.end("Blocked by StopSpyingOnMe: " + host);
       return;
@@ -98,7 +117,7 @@ export function proxyRequest(req, res, { isBlocked, onEvent }) {
     const headers = stripHopByHopHeaders(req.headers);
     headers.host = host;
     const upstream = http.request(
-      { host, port, method: req.method, path: u.pathname + u.search, headers, timeout: UPSTREAM_TIMEOUT_MS },
+      { host: result.address, port, method: req.method, path: u.pathname + u.search, headers, timeout: UPSTREAM_TIMEOUT_MS },
       (up) => {
         res.writeHead(up.statusCode, up.headers);
         up.pipe(res);

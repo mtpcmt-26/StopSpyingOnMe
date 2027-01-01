@@ -4,6 +4,10 @@
 // apply() is idempotent and serialized, so it is safe to call from every
 // trigger (install, browser start, hotkey, popup, storage change, worker wake)
 // without the calls fighting each other.
+//
+// ON  = the configured blocking rules are installed.
+// OFF = those rules are removed.
+// The badge always reflects the actual active state.
 
 import { TRACKERS, domainsFor } from "./core/trackers.js";
 import { buildBlockRules, normalizeDomain } from "./core/rules.js";
@@ -14,16 +18,14 @@ async function getState() {
   const stored = await chrome.storage.local.get(DEFAULTS);
   return {
     enabled: stored.enabled !== false,
-    customDomains: Array.isArray(stored.customDomains)
-      ? stored.customDomains
-      : [],
-    disabledTrackers: Array.isArray(stored.disabledTrackers)
-      ? stored.disabledTrackers
-      : [],
+    customDomains: Array.isArray(stored.customDomains) ? stored.customDomains : [],
+    disabledTrackers: Array.isArray(stored.disabledTrackers) ? stored.disabledTrackers : [],
   };
 }
 
-async function runApply() {
+// Builds the current block rule set from the enabled trackers and custom
+// domains. Returns [] when protection is OFF (nothing to block).
+async function buildCurrentRules() {
   const state = await getState();
   const enabledIds = TRACKERS.filter(
     (t) => !state.disabledTrackers.includes(t.id),
@@ -34,7 +36,12 @@ async function runApply() {
       ...(state.customDomains || []).map(normalizeDomain).filter(Boolean),
     ]),
   ];
-  const rules = buildBlockRules(domains);
+  return buildBlockRules(domains);
+}
+
+async function runApply() {
+  const state = await getState();
+  const rules = state.enabled ? await buildCurrentRules() : [];
 
   const current = await chrome.declarativeNetRequest.getDynamicRules();
   await chrome.declarativeNetRequest.updateDynamicRules({
@@ -48,16 +55,25 @@ async function runApply() {
   });
   await chrome.action.setTitle({
     title: state.enabled
-      ? "StopSpyingOnMe — hiding you from trackers (ON)"
-      : "StopSpyingOnMe — trackers can see you (OFF)",
+      ? "StopSpyingOnMe — tracker websites are blocked (ON)"
+      : "StopSpyingOnMe — tracker websites are not blocked (OFF)",
   });
 }
 
-// Serialize so the last call always wins with the freshest state.
+// Serialize so the last call always wins with the freshest state. Surface
+// failures so a rule update that errors is never reported as success.
 let queue = Promise.resolve();
+let lastError = null;
 function apply() {
-  queue = queue.then(runApply, runApply);
+  queue = queue.then(runApply).catch((err) => {
+    lastError = err;
+    throw err;
+  });
   return queue;
+}
+
+function lastApplyError() {
+  return lastError;
 }
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -81,10 +97,14 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || msg.type !== "apply") return false;
-  apply().then(() => sendResponse({ ok: true }));
+  apply().then(() => sendResponse({ ok: true })).catch((err) => {
+    sendResponse({ ok: false, error: String(err && err.message || err) });
+  });
   return true; // keep the channel open for the async reply
 });
 
 // Reconcile whenever the worker (re)starts, in case settings changed while it
 // was asleep. Dynamic rules survive browser restarts, so this is a safety net.
 apply();
+
+export { lastApplyError };

@@ -101,6 +101,46 @@ test("saveState rejects oversized state", () => {
   assert.throws(() => saveState(huge), /too large to persist/);
 });
 
+test("concurrent state writes do not corrupt the state file", async () => {
+  await withTempFile(async (dir) => {
+    const file = join(dir, "state.json");
+    // Seed initial state.
+    saveState({ enabled: true, customDomains: ["seed.com"], disabledTrackers: [] }, file);
+
+    // Fire 20 concurrent saveState calls against the same file.
+    const writes = [];
+    for (let i = 0; i < 20; i++) {
+      writes.push(
+        saveState(
+          { enabled: i % 2 === 0, customDomains: [`writer${i}.com`], disabledTrackers: [] },
+          file,
+        ),
+      );
+    }
+    const results = await Promise.all(writes);
+
+    // Every write must have succeeded and returned clean state.
+    for (const r of results) {
+      assert.ok(r.enabled === true || r.enabled === false);
+      assert.ok(Array.isArray(r.customDomains));
+      assert.equal(r.customDomains.length, 1);
+      assert.ok(r.customDomains[0].endsWith(".com"));
+    }
+
+    // Reading back must produce valid, complete state (no corruption).
+    const loaded = loadState(file);
+    assert.equal(typeof loaded.enabled, "boolean");
+    assert.ok(Array.isArray(loaded.customDomains));
+    assert.ok(Array.isArray(loaded.disabledTrackers));
+    assert.equal(loaded.customDomains.length, 1);
+
+    // No temp or lock files left behind.
+    const fs = await import("node:fs");
+    assert.equal(fs.existsSync(file + ".tmp"), false);
+    assert.equal(fs.existsSync(file + ".lock"), false);
+  });
+});
+
 test("DEFAULTS shape is stable", () => {
   assert.equal(DEFAULTS.enabled, true);
   assert.deepEqual(DEFAULTS.customDomains, []);

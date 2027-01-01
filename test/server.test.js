@@ -9,8 +9,12 @@ const { server, start } = await import("../server.js");
 function startServer() {
   start();
   return new Promise((resolve, reject) => {
-    server.once("listening", resolve);
-    server.once("error", reject);
+    const onError = (err) => reject(err);
+    server.once("error", onError);
+    server.once("listening", () => {
+      server.removeListener("error", onError);
+      resolve();
+    });
   });
 }
 
@@ -130,6 +134,51 @@ test("serving the dashboard returns HTML", async () => {
     assert.ok(res.headers.get("content-type").includes("text/html"));
     const text = await res.text();
     assert.ok(text.includes("StopSpyingOnMe"));
+  } finally {
+    await stopServer();
+  }
+});
+
+test("calling start() twice does not crash or create a second listener", async () => {
+  await startServer();
+  try {
+    // Second start should be a no-op (already listening).
+    await start();
+    const res = await request("/api/state");
+    assert.equal(res.status, 200);
+  } finally {
+    await stopServer();
+  }
+});
+
+test("malformed JSON body is rejected with 400", async () => {
+  await startServer();
+  try {
+    const res = await request("/api/custom", {
+      method: "POST",
+      headers: {
+        origin: "http://127.0.0.1:18787",
+        "content-type": "application/json",
+      },
+      body: "{ not valid json",
+    });
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.ok(/json/i.test(body.error));
+  } finally {
+    await stopServer();
+  }
+});
+
+test("missing content-type on JSON endpoint returns 400", async () => {
+  await startServer();
+  try {
+    const res = await request("/api/custom", {
+      method: "POST",
+      headers: { origin: "http://127.0.0.1:18787" },
+      body: JSON.stringify({ domain: "example.com" }),
+    });
+    assert.equal(res.status, 400);
   } finally {
     await stopServer();
   }
