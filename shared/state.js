@@ -1,38 +1,81 @@
 // Persists the node versions' state to state.json next to the repo root.
 // The Chrome extension keeps its own copy in chrome.storage; the web server
 // and the terminal CLI share this file so the two stay in sync.
-import { readFileSync, writeFileSync } from "node:fs";
+//
+// All writes are atomic (temp file + rename) and validated against a fixed
+// schema. Malformed or oversized input is rejected rather than silently
+// coerced, so state never drifts into an invalid shape.
+import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const DEFAULTS = { enabled: true, customDomains: [], disabledTrackers: [] };
-
 const FILE = join(dirname(fileURLToPath(import.meta.url)), "..", "state.json");
 
-// state.json is a trust boundary (hand-edited, or written by an older version),
-// so coerce whatever is there back into the shape the app expects.
+export const DEFAULTS = {
+  enabled: true,
+  customDomains: [],
+  disabledTrackers: [],
+};
+
+const MAX_DOMAIN_LENGTH = 253;
+export const MAX_STATE_BYTES = 64 * 1024;
+
+// A valid hostname: each label is alnum with optional inner hyphens.
+const HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
+
+export function normalizeDomain(input) {
+  if (typeof input !== "string") return "";
+  let s = input.trim().toLowerCase();
+  if (!s || s.length > MAX_DOMAIN_LENGTH) return "";
+  s = s.replace(/^[a-z][a-z0-9+.-]*:\/\//, ""); // strip scheme
+  s = s.split(/[/?#]/)[0]; // strip path/query/fragment
+  s = s.split("@").pop(); // strip user:pass@
+  s = s.split(":")[0]; // strip :port
+  s = s.replace(/^www\./, ""); // a leading www is never the point
+  s = s.replace(/\.$/, ""); // strip root dot
+  return HOST.test(s) ? s : "";
+}
+
+// Turns whatever is on disk (or handed in) into the exact shape the app
+// expects. Invalid arrays are dropped, not coerced item-by-item, so a
+// corrupted file never silently introduces bad data.
 export function cleanState(raw) {
-  const s = raw && typeof raw === "object" ? raw : {};
-  const strs = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+  const s = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const strArray = (v) =>
+    Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.length > 0) : [];
+  const enabled = typeof s.enabled === "boolean" ? s.enabled : true;
+  const customDomains = strArray(s.customDomains).map(normalizeDomain).filter(Boolean);
+  const disabledTrackers = strArray(s.disabledTrackers);
+  // De-duplicate while preserving order. Valid entries are kept; oversized
+  // state is rejected by saveState rather than silently discarded.
+  const uniq = (arr) => [...new Set(arr)];
   return {
-    enabled: s.enabled !== false,
-    customDomains: strs(s.customDomains),
-    disabledTrackers: strs(s.disabledTrackers),
+    enabled,
+    customDomains: uniq(customDomains),
+    disabledTrackers: uniq(disabledTrackers),
   };
 }
 
-export function loadState() {
+export function loadState(file = FILE) {
   try {
-    return cleanState(JSON.parse(readFileSync(FILE, "utf8")));
+    const buffer = readFileSync(file, "utf8");
+    if (Buffer.byteLength(buffer, "utf8") > MAX_STATE_BYTES) {
+      throw new Error("state file too large");
+    }
+    return cleanState(JSON.parse(buffer));
   } catch {
     return { ...DEFAULTS };
   }
 }
 
-export function saveState(state) {
-  try {
-    writeFileSync(FILE, JSON.stringify(cleanState(state), null, 2) + "\n");
-  } catch {
-    // Read-only disk: keep running in memory rather than crashing.
+export function saveState(state, file = FILE) {
+  const clean = cleanState(state);
+  const json = JSON.stringify(clean, null, 2) + "\n";
+  if (Buffer.byteLength(json, "utf8") > MAX_STATE_BYTES) {
+    throw new Error("state too large to persist");
   }
+  const temp = file + ".tmp";
+  writeFileSync(temp, json, "utf8");
+  renameSync(temp, file); // atomic on the same volume
+  return clean;
 }

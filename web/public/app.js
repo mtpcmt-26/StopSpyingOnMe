@@ -45,10 +45,10 @@ function render() {
   document.body.classList.toggle("is-visible", !on);
 
   $("#hero-icon").innerHTML = on ? SHIELD : EYE;
-  $("#hero-word").textContent = on ? "HIDDEN" : "VISIBLE";
+  $("#hero-word").textContent = on ? "PROTECTION ON" : "PROTECTION OFF";
   $("#hero-sub").textContent = on
-    ? "Trackers can’t see you right now."
-    : "Trackers can see you right now.";
+    ? "Tracker websites are blocked right now."
+    : "Tracker websites are not blocked right now.";
   const btn = $("#toggle");
   btn.textContent = on ? "Turn off" : "Turn on";
   btn.setAttribute("aria-pressed", String(on));

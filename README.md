@@ -1,72 +1,118 @@
 # StopSpyingOnMe
 
-School software watches what you do in the browser. GoGuardian, Securly, LanSchool and the rest phone home to their servers the whole period. This cuts that phone-home line. It needs no admin rights and it's quiet: when it's on, your screen looks exactly like everyone else's.
+A transparent, opt-in website privacy blocker for personally owned, unmanaged devices.
 
-It runs three ways. Pick whichever suits your machine.
+StopSpyingOnMe cuts off connections to known tracker websites (GoGuardian, Securly, iboss,
+LanSchool, Lightspeed Filter, Linewize, ContentKeeper, Hapara and any extra domains you add).
+It runs entirely on your machine and is only reachable from your machine - it is never an open
+proxy and it never phones home to an external service.
 
-## Option A — the web app (recommended, works in any browser)
+This is a privacy tool for devices you own. It is **not** for school, employer, parental, or
+administrator-managed devices, and it does not attempt to defeat, disable, or hide from
+monitoring software installed by an administrator.
 
-This one runs a tiny server on your computer. Your browser routes through it, tracker sites get cut off, and you get a dashboard to watch and toggle.
+## How it works
 
-1. Install [Node.js](https://nodejs.org) if you don't have it (one click, no admin needed on a personal machine).
+StopSpyingOnMe runs a small local blocking proxy on `127.0.0.1:8787` (loopback only). When
+protection is on, requests to tracker domains are cut off; everything else connects normally.
+A dashboard lets you watch and toggle protection.
+
+Three ways to run it - pick whichever suits your machine:
+
+### Option A — the web app (recommended)
+
+Runs a tiny server on your computer with a browser dashboard.
+
+1. Install [Node.js](https://nodejs.org) if you don't have it.
 2. In this folder, run:
    ```
    node server.js
    ```
-3. Point your browser at the proxy it prints (`localhost:8787`):
-   - **Chrome / Edge:** relaunch with `chrome --proxy-server=http://localhost:8787` (or use a proxy-switcher add-on).
-   - **Firefox:** Settings → Network proxy → Manual proxy → `localhost`, port `8787`.
-   - **Whole computer:** set your system proxy to `localhost:8787`.
-4. Open <http://localhost:8787>. You'll see **HIDDEN** or **VISIBLE** and a big button. That's the whole interface.
+3. Point your browser at the proxy it prints (`127.0.0.1:8787`):
+   - **Chrome / Edge:** `chrome --proxy-server=http://127.0.0.1:8787` (or a proxy-switcher add-on).
+   - **Firefox:** Settings → Network proxy → Manual proxy → `127.0.0.1`, port `8787`.
+   - **Whole computer:** set your system proxy to `127.0.0.1:8787`.
+4. Open <http://127.0.0.1:8787>. You'll see **PROTECTION ON** or **PROTECTION OFF** and a
+   big toggle button. Press `t` on your keyboard to toggle quickly.
 
-Leave the terminal window open while you browse — that's the server doing the blocking.
+Leave the terminal window open while you browse - that's the server doing the blocking.
 
-## Option B — the terminal
+### Option B — the terminal
 
-Same blocking, no browser dashboard. Run:
+Same blocking, no browser dashboard:
 
 ```
 node cli.js
 ```
 
-Point your browser at `localhost:8787` like above, then use `t` to toggle and `q` to quit. It prints each tracker domain it cuts off.
+Point your browser at `127.0.0.1:8787` like above, then use `t` to toggle and `q` to quit.
 
-## Option C — the Chrome extension (no server, best for Chromebooks)
+### Option C — the Chrome extension (best for Chromebooks)
 
-If you're on a Chromebook or can't run Node, use the extension instead. It blocks the same domains with no proxy setup.
+No proxy setup; the extension blocks the same domains with Manifest V3.
 
 1. Open `chrome://extensions`, turn on **Developer mode**.
 2. Click **Load unpacked** and choose this folder.
-3. Pin the shield icon. Toggle it any time, or use the hotkey (default <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>).
-   On Chromebooks, <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> is reserved by the system, so if the default
-   chord doesn't trigger the extension, remap it at `chrome://extensions/shortcuts`.
+3. Pin the shield icon. Toggle it any time, or use the hotkey
+   <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd>.
+   On Chromebooks, if the chord doesn't trigger, remap it at `chrome://extensions/shortcuts`.
+
+The extension keeps its own settings in `chrome.storage`; the web/terminal versions share a
+local `state.json` in this folder.
 
 ## What it blocks
 
-GoGuardian, Securly, iboss, LanSchool, Lightspeed Filter, Linewize, ContentKeeper and Hapara — each with its known cloud domains. You can also block any extra website yourself from the dashboard or the extension popup.
+GoGuardian, Securly, iboss, LanSchool, Lightspeed Filter, Linewize, ContentKeeper and Hapara
+- each with its known cloud domains. You can also block any extra website yourself from the
+dashboard or the extension popup, and pause individual trackers.
 
-## System check
+## Honest limitations
 
-The web dashboard ("Check this computer") and the terminal (press `s`) scan running programs, installed apps and Chrome extensions for known trackers - no admin rights needed. Anything found gets its internet cut when protection is on, and the extension popup offers to disable user-installed tracking extensions with one click.
+- Protection only applies to traffic routed through the local proxy (web/terminal) or to
+  domains blocked by the extension rules. It cannot see or block anything that bypasses it.
+- It does not disable, modify, or interfere with any other installed extension, and it never
+  touches administrator-managed settings.
+- It does not hide its operation, and it makes no claim that monitoring cannot detect it.
+- LanSchool's on-screen monitoring is a native app, not a website; blocking its domains stops
+  it phoning home but not a local overlay.
+- This is for personally owned, unmanaged devices. Do not install it on a device managed by a
+  school, employer, or administrator.
 
-Uninstalling is a different matter: an app or extension your school installed by policy can only be removed by an admin. For everything else, cutting its phone-home line is what StopSpyingOnMe can do without admin rights.
+## Privacy
 
-## Honest notes
+- Runs locally. No telemetry, analytics, or remote logging.
+- No external connections are made by the application itself (no external fonts, no
+  check-in servers). The only network traffic is the pages you choose to open through the
+  local proxy.
+- Blocking state is stored locally (`state.json` for the web/terminal versions,
+  `chrome.storage` for the extension) and never uploaded.
+- `state.json` is gitignored and never committed.
 
-- The web and terminal versions block by **routing your browser through them**. They can't see or block anything that doesn't go through the proxy. That's the trade for working in any browser.
-- System-level removal has limits: school policy software needs an admin to uninstall. Blocking its domains never does.
-- A blocked website you open on purpose will show an error — that's it doing its job. Tracker scripts and iframes just fail silently, which is what you want.
-- LanSchool's on-screen monitoring is a native app, not a website; blocking its domains stops it phoning home but not a local overlay.
-- The extension keeps its own settings; the web/terminal versions share a `state.json` in this folder.
+## Security model
+
+- The proxy binds to `127.0.0.1` only; remote clients are refused.
+- State-changing API requests require a matching `Origin` (CSRF protection).
+- Request bodies are capped at 64 KB.
+- The proxy never connects to private, loopback, link-local, multicast, or reserved
+  addresses, and resolves destinations per request to avoid DNS rebinding.
+- Hop-by-hop and proxy-specific headers are stripped before forwarding.
+- State is persisted atomically (temp file + rename) and validated against a fixed schema.
+
+## Extension permissions
+
+Only `declarativeNetRequest` and `storage`. The `management` permission is deliberately not
+requested - StopSpyingOnMe never enumerates or modifies other extensions.
 
 ## For developers
 
 ```
-npm test        # run the unit tests
+npm test        # run the unit test suite
+npm run web     # start the localhost dashboard server
+npm run cli     # start the terminal version
 npm run icons   # regenerate the PNG icons from scratch
 ```
 
-The blocking logic in `core/` and `shared/` is pure and unit-tested; the server and CLI are thin shells around it.
+Tests run on Node 20, 22, and 24 via GitHub Actions.
 
 ## License
 

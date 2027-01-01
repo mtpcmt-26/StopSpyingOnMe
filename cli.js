@@ -1,16 +1,15 @@
 // StopSpyingOnMe - terminal version.
 //
-// Runs the same blocking proxy as the web version, but you watch and steer it
-// from the terminal instead of a browser. Point your browser at the proxy
-// address it prints, then use the keys shown at the bottom.
+// Runs the same loopback-only blocking proxy as the web version, but you watch
+// and steer it from the terminal instead of a browser. Point your browser at
+// the proxy address it prints, then use the keys shown at the bottom.
 //
 // Run with:  node cli.js
-import { platform } from "node:os";
 import { createProxyServer } from "./shared/proxy.js";
 import { makeBlocker } from "./shared/blocked.js";
 import { loadState, saveState } from "./shared/state.js";
 import { trackerForHost } from "./core/trackers.js";
-import { detectSystem } from "./shared/system.js";
+import { isLoopbackAddress } from "./shared/security.js";
 
 const PORT = Number(process.env.PORT) || 8787;
 const color = process.stdout.isTTY;
@@ -32,7 +31,7 @@ function rebuild() {
 function statusLine() {
   return state.enabled
     ? jade("PROTECTION ON  - trackers are cut off")
-    : amber("PROTECTION OFF - trackers can see you");
+    : amber("PROTECTION OFF - tracker websites are not blocked");
 }
 
 function onEvent(host, blocked) {
@@ -52,6 +51,17 @@ const server = createProxyServer({
   onEvent,
 });
 
+// Defense in depth: the server binds to loopback only, and any non-loopback
+// socket is rejected immediately.
+server.on("connection", (socket) => {
+  socket.setTimeout(30 * 1000);
+  if (!isLoopbackAddress(socket.remoteAddress)) {
+    socket.destroy();
+    return;
+  }
+  socket.on("error", () => {});
+});
+
 server.on("error", (err) => {
   if (err.code === "EADDRINUSE") {
     console.error("Port " + PORT + " is already in use. Try: PORT=8788 node cli.js");
@@ -60,13 +70,13 @@ server.on("error", (err) => {
   throw err;
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, "127.0.0.1", () => {
   console.log("");
   console.log("  StopSpyingOnMe - terminal mode");
   console.log("  " + statusLine());
   console.log("");
-  console.log("  Point your browser at the proxy:  localhost:" + PORT);
-  console.log("  Chrome/Edge flag:  --proxy-server=http://localhost:" + PORT);
+  console.log("  Point your browser at the proxy:  127.0.0.1:" + PORT);
+  console.log("  Chrome/Edge flag:  --proxy-server=http://127.0.0.1:" + PORT);
   console.log("");
   console.log("  t  turn protection on / off      q  quit");
   console.log("");
@@ -89,20 +99,5 @@ process.stdin.on("data", (key) => {
     saveState(state);
     rebuild();
     console.log("  " + statusLine());
-  }
-  if (k === "s") {
-    console.log("");
-    const found = detectSystem();
-    console.log("  System check (" + platform() + "):");
-    if (found.length === 0) {
-      console.log(dim("  No school trackers found running or installed here."));
-    } else {
-      for (const f of found) {
-        const who = f.tracker ? f.tracker.name : "custom";
-        console.log("  [" + f.source + "] " + f.name + dim("  → " + who));
-      }
-    }
-    console.log(dim("  Protection ON cuts their internet; uninstalling apps needs an admin."));
-    console.log("");
   }
 });

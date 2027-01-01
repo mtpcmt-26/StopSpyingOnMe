@@ -14,8 +14,8 @@
   --hide-soft: #dcebe2;
   --see: #a06b2a;
   --see-soft: #f2e8d5;
-  --display: "Zilla Slab", Georgia, "Times New Roman", serif;
-  --body: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 * {

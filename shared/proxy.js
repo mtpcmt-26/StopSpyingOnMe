@@ -1,10 +1,19 @@
 // The blocking proxy both node versions run. Absolute-URL requests and CONNECT
 // tunnels are handled here; anything else (the dashboard, the API) is routed by
 // the caller through onDirect. No dependencies - just node:http and node:net.
+//
+// Security:
+//   - Destinations are validated before connecting: no literal IPs, no private,
+//     loopback, link-local, multicast, or reserved addresses. Resolution happens
+//     per request so DNS rebinding cannot flip a public name to a private one.
+//   - Hop-by-hop and proxy-specific headers are stripped from upstream requests.
+//   - Upstream connections time out and are torn down when the client aborts.
 import http from "node:http";
 import net from "node:net";
+import { validateDestination, stripHopByHopHeaders } from "./security.js";
 
 const ABSOLUTE = /^https?:\/\//i;
+const UPSTREAM_TIMEOUT_MS = 30 * 1000;
 
 function parseAbsolute(url) {
   try {
@@ -18,6 +27,7 @@ function parseAbsolute(url) {
 
 // Handles a CONNECT tunnel (HTTPS through the proxy). Blocked hosts get a 403
 // and the socket closes; allowed hosts get a raw byte tunnel to the server.
+// The destination is validated before any connection is made.
 export function handleConnect(req, clientSocket, head, { isBlocked, onEvent }) {
   const hp = req.url || "";
   let host;
@@ -38,18 +48,36 @@ export function handleConnect(req, clientSocket, head, { isBlocked, onEvent }) {
     clientSocket.end("HTTP/1.1 403 Blocked by StopSpyingOnMe\r\nConnection: close\r\n\r\n");
     return;
   }
-  const upstream = net.connect(port, host, () => {
-    clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-    if (head && head.length) upstream.write(head);
-    upstream.pipe(clientSocket);
-    clientSocket.pipe(upstream);
+  if (onEvent) onEvent(host, false);
+  // Reject private/reserved destinations before tunneling.
+  validateDestination(host).then((result) => {
+    if (!result.ok) {
+      try {
+        clientSocket.end("HTTP/1.1 403 Blocked by StopSpyingOnMe\r\nConnection: close\r\n\r\n");
+      } catch {}
+      return;
+    }
+    const upstream = net.connect(port, host, () => {
+      clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      if (head && head.length) upstream.write(head);
+      upstream.pipe(clientSocket);
+      clientSocket.pipe(upstream);
+    });
+    upstream.setTimeout(UPSTREAM_TIMEOUT_MS, () => upstream.destroy());
+    upstream.on("error", () => clientSocket.destroy());
+    clientSocket.on("error", () => upstream.destroy());
+    clientSocket.on("close", () => upstream.destroy());
+    upstream.on("close", () => clientSocket.destroy());
+  }).catch(() => {
+    try {
+      clientSocket.end("HTTP/1.1 403 Blocked by StopSpyingOnMe\r\nConnection: close\r\n\r\n");
+    } catch {}
   });
-  upstream.on("error", () => clientSocket.destroy());
-  clientSocket.on("error", () => upstream.destroy());
 }
 
 // Handles a plain-HTTP request that arrived with an absolute URL (a browser
-// using us as its proxy). Blocked hosts get a 403; the rest are forwarded.
+// using us as its proxy). Blocked hosts get a 403; the rest are forwarded to a
+// validated public destination only.
 export function proxyRequest(req, res, { isBlocked, onEvent }) {
   const u = new URL(req.url);
   const host = u.hostname.toLowerCase();
@@ -59,19 +87,37 @@ export function proxyRequest(req, res, { isBlocked, onEvent }) {
     res.end("Blocked by StopSpyingOnMe: " + host);
     return;
   }
-  const port = u.port ? Number(u.port) : 80;
-  const upstream = http.request(
-    { host, port, method: req.method, path: u.pathname + u.search, headers: req.headers },
-    (up) => {
-      res.writeHead(up.statusCode, up.headers);
-      up.pipe(res);
-    },
-  );
-  upstream.on("error", () => {
-    if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" });
-    res.end();
+  if (onEvent) onEvent(host, false);
+  validateDestination(host).then((result) => {
+    if (!result.ok) {
+      res.writeHead(403, { "content-type": "text/plain; charset=utf-8" });
+      res.end("Blocked by StopSpyingOnMe: " + host);
+      return;
+    }
+    const port = u.port ? Number(u.port) : 80;
+    const headers = stripHopByHopHeaders(req.headers);
+    headers.host = host;
+    const upstream = http.request(
+      { host, port, method: req.method, path: u.pathname + u.search, headers, timeout: UPSTREAM_TIMEOUT_MS },
+      (up) => {
+        res.writeHead(up.statusCode, up.headers);
+        up.pipe(res);
+      },
+    );
+    upstream.on("error", () => {
+      if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" });
+      res.end();
+    });
+    upstream.on("timeout", () => upstream.destroy());
+    req.pipe(upstream);
+    res.on("close", () => upstream.destroy());
+    upstream.on("close", () => {
+      if (!res.writableEnded) res.end();
+    });
+  }).catch(() => {
+    res.writeHead(403, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Blocked by StopSpyingOnMe: " + host);
   });
-  req.pipe(upstream);
 }
 
 // Builds the server. selfHosts is a Set of "host:port" strings for our own

@@ -3,7 +3,7 @@
   "name": "StopSpyingOnMe",
   "version": "1.0.0",
   "description": "Blocks the school trackers that watch your browser - GoGuardian, Securly, LanSchool and more - with one hotkey. No admin needed. Works on Windows, Mac and Chromebook.",
-  "permissions": ["declarativeNetRequest", "storage", "management"],
+  "permissions": ["declarativeNetRequest", "storage"],
   "background": {
     "service_worker": "background.js",
     "type": "module"

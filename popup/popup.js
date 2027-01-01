@@ -1,5 +1,8 @@
 // The popup UI. Reads/writes chrome.storage.local and nudges the background
 // worker to re-apply the block rules after every change.
+//
+// StopSpyingOnMe never enumerates, disables, or modifies other installed
+// extensions. It only controls its own blocking rules.
 import { TRACKERS } from "../core/trackers.js";
 import { normalizeDomain } from "../core/rules.js";
 
@@ -8,8 +11,6 @@ const DEFAULTS = { enabled: true, customDomains: [], disabledTrackers: [] };
 const $ = (sel) => document.querySelector(sel);
 
 let state = null; // latest storage snapshot
-// Trackers found in this browser, paired with the extension id that matched.
-let detected = [];
 
 function readState() {
   return chrome.storage.local.get(DEFAULTS).then((s) => ({
@@ -32,10 +33,6 @@ async function refresh() {
   render();
 }
 
-function isDetected(tracker) {
-  return detected.some((d) => d.id === tracker.id);
-}
-
 function renderStatus() {
   const el = $("#status");
   const on = state.enabled;
@@ -45,62 +42,16 @@ function renderStatus() {
   dot.className = "dot";
   const text = document.createElement("span");
   text.textContent = on
-    ? "Protected — trackers can't see you"
-    : "Off — trackers can see you";
+    ? "Protection on — tracker websites are blocked"
+    : "Protection off — tracker websites are not blocked";
   el.append(dot, text);
 }
 
 function renderToggle() {
   const btn = $("#toggle");
   const on = state.enabled;
-  btn.textContent = on ? "Turn OFF" : "Turn ON";
+  btn.textContent = on ? "Turn off" : "Turn on";
   btn.setAttribute("aria-pressed", String(on));
-}
-
-function renderFound() {
-  const list = $("#found-list");
-  list.textContent = "";
-  if (detected.length === 0) {
-    const li = document.createElement("li");
-    li.className = "found-empty";
-    li.textContent =
-      "We didn't spot a school tracker in your browser — but StopSpyingOnMe still blocks all of their websites just in case.";
-    list.appendChild(li);
-    return;
-  }
-  for (const t of detected) {
-    const paused = state.disabledTrackers.includes(t.id);
-    const li = document.createElement("li");
-    const check = document.createElement("span");
-    check.className = "check";
-    check.textContent = paused ? "⏸" : "✓";
-    const name = document.createElement("span");
-    name.className = "name";
-    name.textContent = t.name;
-    const tag = document.createElement("span");
-    tag.className = "tag";
-    tag.textContent = paused ? "paused" : "blocking";
-    li.append(check, name, tag);
-    if (t.extId) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.textContent = "Disable extension";
-      btn.addEventListener("click", () => {
-        chrome.management
-          .setEnabled(t.extId, false)
-          .then(() => {
-            toast("Disabled " + t.name);
-            detected = detected.filter((d) => d.extId !== t.extId);
-            renderFound();
-          })
-          .catch(() => {
-            toast("Can't remove " + t.name + " - your school installed it (needs an admin).");
-          });
-      });
-      li.append(btn);
-    }
-    list.appendChild(li);
-  }
 }
 
 function renderTrackerList() {
@@ -119,7 +70,7 @@ function renderTrackerList() {
       commit({ disabledTrackers: [...dis] });
     });
     const span = document.createElement("span");
-    span.textContent = t.name + (isDetected(t) ? "  (found)" : "");
+    span.textContent = t.name;
     label.append(cb, span);
     li.appendChild(label);
     list.appendChild(li);
@@ -137,7 +88,7 @@ function renderCustomList() {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.textContent = "×";
-    btn.setAttribute("aria-label", "Remove " + dom);
+    btn.setAttribute("aria-label", "Stop blocking " + dom);
     btn.addEventListener("click", () => {
       commit({ customDomains: state.customDomains.filter((d) => d !== dom) });
     });
@@ -150,7 +101,6 @@ function render() {
   if (!state) return;
   renderStatus();
   renderToggle();
-  renderFound();
   renderTrackerList();
   renderCustomList();
 }
@@ -166,7 +116,7 @@ async function addCustom() {
   }
 }
 
-async function init() {
+function init() {
   $("#toggle").addEventListener("click", () => {
     commit({ enabled: !state.enabled });
   });
@@ -183,39 +133,7 @@ async function init() {
     if (area === "local") refresh();
   });
 
-  // Detection is informational; run it once while the popup is open.
-  try {
-    const exts = await chrome.management.getAll();
-    detected = buildDetected(exts);
-  } catch {
-    detected = [];
-  }
-
   await refresh();
-}
-
-// Pair each known tracker with the browser extension that matched it, so the
-// popup can offer to disable user-installed tracking extensions.
-function buildDetected(exts) {
-  const out = [];
-  for (const t of TRACKERS) {
-    const tokens = (t.match && t.match.length ? t.match : [t.name]).map((s) => String(s).toLowerCase());
-    const hit = exts.find((ext) => {
-      if (!ext || ext.enabled === false) return false;
-      const name = String(ext.name || "").toLowerCase();
-      return tokens.some((tok) => name.includes(tok));
-    });
-    if (hit) out.push({ id: t.id, name: t.name, extId: hit.id });
-  }
-  return out;
-}
-
-function toast(msg) {
-  const t = document.createElement("p");
-  t.className = "toast";
-  t.textContent = msg;
-  document.body.appendChild(t);
-  setTimeout(() => t.remove(), 3000);
 }
 
 init();

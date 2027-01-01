@@ -11,7 +11,7 @@
       <h1>StopSpyingOnMe</h1>
     </header>
 
-    <p class="tagline">Hides your browser from school trackers.</p>
+    <p class="tagline">A privacy blocker for tracker websites. Opt-in, local only.</p>
 
     <div id="status" class="status" role="status" aria-live="polite"></div>
 
@@ -20,20 +20,15 @@
       or press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> anytime
     </p>
 
-    <section class="found">
-      <h2>Trackers we found</h2>
-      <ul id="found-list" class="found-list"></ul>
-    </section>
-
     <details class="advanced">
       <summary>More options</summary>
       <div class="adv-body">
         <h3>Pause a tracker</h3>
-        <p class="muted">Uncheck one to let it keep working.</p>
+        <p class="muted">Uncheck one to let its websites load normally.</p>
         <ul id="tracker-list" class="tracker-list"></ul>
 
         <h3>Block an extra website</h3>
-        <p class="muted">Not on the list? Add any website to block too.</p>
+        <p class="muted">Add any website to block in addition to the trackers.</p>
         <div class="add-row">
           <input
             id="custom-input"
@@ -43,7 +38,7 @@
             placeholder="example.com"
             aria-label="Website to block"
           />
-          <button id="custom-add" type="button">Add</button>
+          <button id="custom-add" type="button">Block it</button>
         </div>
         <ul id="custom-list" class="custom-list"></ul>
 
