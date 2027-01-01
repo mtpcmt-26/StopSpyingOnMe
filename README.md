@@ -45,9 +45,16 @@ If you're on a Chromebook or can't run Node, use the extension instead. It block
 
 GoGuardian, Securly, iboss, LanSchool, Lightspeed Filter, Linewize, ContentKeeper and Hapara — each with its known cloud domains. You can also block any extra website yourself from the dashboard or the extension popup.
 
+## System check
+
+The web dashboard ("Check this computer") and the terminal (press `s`) scan running programs, installed apps and Chrome extensions for known trackers - no admin rights needed. Anything found gets its internet cut when protection is on, and the extension popup offers to disable user-installed tracking extensions with one click.
+
+Uninstalling is a different matter: an app or extension your school installed by policy can only be removed by an admin. For everything else, cutting its phone-home line is what StopSpyingOnMe can do without admin rights.
+
 ## Honest notes
 
 - The web and terminal versions block by **routing your browser through them**. They can't see or block anything that doesn't go through the proxy. That's the trade for working in any browser.
+- System-level removal has limits: school policy software needs an admin to uninstall. Blocking its domains never does.
 - A blocked website you open on purpose will show an error — that's it doing its job. Tracker scripts and iframes just fail silently, which is what you want.
 - LanSchool's on-screen monitoring is a native app, not a website; blocking its domains stops it phoning home but not a local overlay.
 - The extension keeps its own settings; the web/terminal versions share a `state.json` in this folder.

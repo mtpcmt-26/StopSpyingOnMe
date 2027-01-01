@@ -402,6 +402,33 @@ body.is-visible .toggle {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
 }
 
+/* ---- system check results ---- */
+.system-list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.system-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14.5px;
+}
+
+.system-list li span:last-child {
+  color: var(--mute);
+  font-size: 13px;
+}
+
+#system-check {
+  background: var(--ink);
+  color: #fff;
+}
+
 /* ---- keyboard focus, always visible ---- */
 :focus-visible {
   outline: 3px solid var(--hide);

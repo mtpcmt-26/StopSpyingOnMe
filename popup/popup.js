@@ -1,7 +1,6 @@
 // The popup UI. Reads/writes chrome.storage.local and nudges the background
 // worker to re-apply the block rules after every change.
 import { TRACKERS } from "../core/trackers.js";
-import { detectTrackers } from "../core/detect.js";
 import { normalizeDomain } from "../core/rules.js";
 
 const DEFAULTS = { enabled: true, customDomains: [], disabledTrackers: [] };
@@ -9,7 +8,8 @@ const DEFAULTS = { enabled: true, customDomains: [], disabledTrackers: [] };
 const $ = (sel) => document.querySelector(sel);
 
 let state = null; // latest storage snapshot
-let detected = []; // trackers found in this browser (cached at load)
+// Trackers found in this browser, paired with the extension id that matched.
+let detected = [];
 
 function readState() {
   return chrome.storage.local.get(DEFAULTS).then((s) => ({
@@ -81,6 +81,24 @@ function renderFound() {
     tag.className = "tag";
     tag.textContent = paused ? "paused" : "blocking";
     li.append(check, name, tag);
+    if (t.extId) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "Disable extension";
+      btn.addEventListener("click", () => {
+        chrome.management
+          .setEnabled(t.extId, false)
+          .then(() => {
+            toast("Disabled " + t.name);
+            detected = detected.filter((d) => d.extId !== t.extId);
+            renderFound();
+          })
+          .catch(() => {
+            toast("Can't remove " + t.name + " - your school installed it (needs an admin).");
+          });
+      });
+      li.append(btn);
+    }
     list.appendChild(li);
   }
 }
@@ -167,12 +185,37 @@ async function init() {
 
   // Detection is informational; run it once while the popup is open.
   try {
-    detected = detectTrackers(await chrome.management.getAll(), TRACKERS);
+    const exts = await chrome.management.getAll();
+    detected = buildDetected(exts);
   } catch {
     detected = [];
   }
 
   await refresh();
+}
+
+// Pair each known tracker with the browser extension that matched it, so the
+// popup can offer to disable user-installed tracking extensions.
+function buildDetected(exts) {
+  const out = [];
+  for (const t of TRACKERS) {
+    const tokens = (t.match && t.match.length ? t.match : [t.name]).map((s) => String(s).toLowerCase());
+    const hit = exts.find((ext) => {
+      if (!ext || ext.enabled === false) return false;
+      const name = String(ext.name || "").toLowerCase();
+      return tokens.some((tok) => name.includes(tok));
+    });
+    if (hit) out.push({ id: t.id, name: t.name, extId: hit.id });
+  }
+  return out;
+}
+
+function toast(msg) {
+  const t = document.createElement("p");
+  t.className = "toast";
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 3000);
 }
 
 init();

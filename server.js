@@ -13,6 +13,7 @@ import { makeBlocker } from "./shared/blocked.js";
 import { loadState, saveState } from "./shared/state.js";
 import { TRACKERS, trackerForHost } from "./core/trackers.js";
 import { normalizeDomain } from "./core/rules.js";
+import { detectSystem } from "./shared/system.js";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { dirname, join, normalize } from "node:path";
@@ -119,6 +120,7 @@ async function routeDirect(req, res) {
   const path = url.split("?")[0];
 
   if (path === "/api/state" && req.method === "GET") return sendJSON(res, 200, statePayload());
+  if (path === "/api/system" && req.method === "GET") return sendJSON(res, 200, { system: detectSystem() });
 
   if (path.startsWith("/api/") && req.method === "POST") {
     const body = await readBody(req);
